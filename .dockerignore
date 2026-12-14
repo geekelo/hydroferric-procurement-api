@@ -4,10 +4,11 @@
 /.git/
 /.gitignore
 
-# Ignore bundler config and local caches.
+# Ignore bundler config, local caches, and the macOS bundle.
 /.bundle
 /.bundle-home
 /.bundle-cache
+/vendor
 
 # Ignore all environment files (except templates).
 /.env*

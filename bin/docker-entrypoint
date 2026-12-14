@@ -5,6 +5,13 @@ if [ -z "${LD_PRELOAD+x}" ] && [ -f /usr/lib/*/libjemalloc.so.2 ]; then
   export LD_PRELOAD="$(echo /usr/lib/*/libjemalloc.so.2)"
 fi
 
+# The image starts as root so a fresh volume at /rails/storage is writable,
+# then the process continues as the rails user.
+if [ "$(id -u)" = "0" ]; then
+  chown -R rails:rails db log storage tmp
+  exec runuser -u rails -- "$0" "$@"
+fi
+
 # If running the rails server then create or migrate existing database
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
   ./bin/rails db:prepare
