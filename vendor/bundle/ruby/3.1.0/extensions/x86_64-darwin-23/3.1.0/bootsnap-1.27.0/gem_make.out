@@ -1,0 +1,24 @@
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/bootsnap-1.27.0/ext/bootsnap
+/Users/apple/.rbenv/versions/3.1.4/bin/ruby -I /Users/apple/.rbenv/versions/3.1.4/lib/ruby/3.1.0 extconf.rb
+checking for fdatasync() in unistd.h... yes
+checking for fstatat() in sys/stat.h... yes
+checking for struct dirent.d_type in dirent.h... yes
+checking for rb_iseq_load_from_binary() in ruby.h... no
+checking for ruby_xfree_sized() in ruby.h... no
+checking for whether -D_GNU_SOURCE is accepted as CPPFLAGS... yes
+checking for whether -O3 is accepted as CFLAGS... yes
+checking for whether -std=c99 is accepted as CFLAGS... yes
+creating Makefile
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/bootsnap-1.27.0/ext/bootsnap
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-n6388z sitelibdir\=./.gem.20261214-8973-n6388z clean
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/bootsnap-1.27.0/ext/bootsnap
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-n6388z sitelibdir\=./.gem.20261214-8973-n6388z
+compiling bootsnap.c
+linking shared-object bootsnap/bootsnap.bundle
+ld: warning: ignoring duplicate libraries: '-lruby.3.1'
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/bootsnap-1.27.0/ext/bootsnap
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-n6388z sitelibdir\=./.gem.20261214-8973-n6388z install
+/usr/bin/install -c -m 0755 bootsnap.bundle ./.gem.20261214-8973-n6388z/bootsnap

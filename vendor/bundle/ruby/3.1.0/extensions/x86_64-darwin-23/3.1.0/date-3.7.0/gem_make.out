@@ -1,0 +1,27 @@
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/date-3.7.0/ext/date
+/Users/apple/.rbenv/versions/3.1.4/bin/ruby -I /Users/apple/.rbenv/versions/3.1.4/lib/ruby/3.1.0 extconf.rb
+checking for rb_category_warn()... yes
+checking for timezone in time.h with  -Werror... yes
+checking for altzone in time.h with  -Werror... no
+checking for rb_gc_mark_movable() in ruby.h... yes
+checking for RUBY_TYPED_EMBEDDABLE in ruby.h... no
+checking for rb_ractor_make_shareable() in ruby/ractor.h... yes
+checking for rb_int_positive_pow(0, 0) in ruby/util.h... yes
+checking for ruby_scan_digits("", 0, 0, NULL, NULL) in ruby/util.h... yes
+creating Makefile
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/date-3.7.0/ext/date
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-zmf2w2 sitelibdir\=./.gem.20261214-8973-zmf2w2 clean
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/date-3.7.0/ext/date
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-zmf2w2 sitelibdir\=./.gem.20261214-8973-zmf2w2
+compiling date_core.c
+compiling date_parse.c
+compiling date_strftime.c
+compiling date_strptime.c
+linking shared-object date_core.bundle
+ld: warning: ignoring duplicate libraries: '-lruby.3.1'
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/date-3.7.0/ext/date
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-zmf2w2 sitelibdir\=./.gem.20261214-8973-zmf2w2 install
+/usr/bin/install -c -m 0755 date_core.bundle ./.gem.20261214-8973-zmf2w2

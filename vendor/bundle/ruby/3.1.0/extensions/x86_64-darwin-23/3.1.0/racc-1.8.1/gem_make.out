@@ -1,0 +1,16 @@
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/racc-1.8.1/ext/racc/cparse
+/Users/apple/.rbenv/versions/3.1.4/bin/ruby -I /Users/apple/.rbenv/versions/3.1.4/lib/ruby/3.1.0 extconf.rb
+creating Makefile
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/racc-1.8.1/ext/racc/cparse
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-el8pyb sitelibdir\=./.gem.20261214-8973-el8pyb clean
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/racc-1.8.1/ext/racc/cparse
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-el8pyb sitelibdir\=./.gem.20261214-8973-el8pyb
+compiling cparse.c
+linking shared-object racc/cparse.bundle
+ld: warning: ignoring duplicate libraries: '-lruby.3.1'
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/racc-1.8.1/ext/racc/cparse
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-el8pyb sitelibdir\=./.gem.20261214-8973-el8pyb install
+/usr/bin/install -c -m 0755 cparse.bundle ./.gem.20261214-8973-el8pyb/racc

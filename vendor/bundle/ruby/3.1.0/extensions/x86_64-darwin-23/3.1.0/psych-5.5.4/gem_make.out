@@ -1,0 +1,23 @@
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/psych-5.5.4/ext/psych
+/Users/apple/.rbenv/versions/3.1.4/bin/ruby -I /Users/apple/.rbenv/versions/3.1.4/lib/ruby/3.1.0 extconf.rb
+creating Makefile
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/psych-5.5.4/ext/psych
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-qfadk1 sitelibdir\=./.gem.20261214-8973-qfadk1 clean
+cd libyaml && /Library/Developer/CommandLineTools/usr/bin/make clean
+/bin/sh: line 0: cd: libyaml: No such file or directory
+make: [clean-so] Error 1 (ignored)
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/psych-5.5.4/ext/psych
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-qfadk1 sitelibdir\=./.gem.20261214-8973-qfadk1
+compiling psych.c
+compiling psych_emitter.c
+compiling psych_parser.c
+compiling psych_to_ruby.c
+compiling psych_yaml_tree.c
+linking shared-object psych.bundle
+ld: warning: ignoring duplicate libraries: '-lruby.3.1'
+
+current directory: /Users/apple/Projects/geekelo/hydroferric-procurement/api/vendor/bundle/ruby/3.1.0/gems/psych-5.5.4/ext/psych
+make DESTDIR\= sitearchdir\=./.gem.20261214-8973-qfadk1 sitelibdir\=./.gem.20261214-8973-qfadk1 install
+/usr/bin/install -c -m 0755 psych.bundle ./.gem.20261214-8973-qfadk1
