@@ -30,7 +30,3 @@ console_command = '/rails/bin/rails console'
   memory = '1gb'
   cpus = 1
   memory_mb = 1024
-
-[mounts]
-  source = 'hydroferric_data'
-  destination = '/rails/storage'
