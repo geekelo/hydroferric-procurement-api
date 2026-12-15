@@ -4,7 +4,8 @@ Rails.application.config.middleware.insert_before 0, Rack::Cors do
       "http://127.0.0.1:5173",
       "http://127.0.0.1:5177",
       "http://localhost:5173",
-      "http://localhost:5177"
+      "http://localhost:5177",
+      "https://hydroferric-procurement.vercel.app"
     )
     resource "*",
              headers: :any,
