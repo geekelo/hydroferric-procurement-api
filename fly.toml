@@ -19,8 +19,8 @@ console_command = '/rails/bin/rails console'
 
   [[http_service.checks]]
     interval = '15s'
-    timeout = '5s'
-    grace_period = '120s'
+    timeout = '10s'
+    grace_period = '180s'
     method = 'GET'
     path = '/up'
     [http_service.checks.headers]

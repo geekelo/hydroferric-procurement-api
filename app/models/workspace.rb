@@ -44,12 +44,18 @@ class Workspace < ApplicationRecord
       else
         id == "request" ? "Documents that start this request." : before
       end
+      decision = %w[approved rejected].include?(item["decision"]) ? item["decision"] : nil
       {
         "id" => id,
         "label" => label,
         "description" => description,
         "before" => before,
-        "locked" => true
+        "locked" => true,
+        "approverId" => item["approverId"].to_s.strip.presence,
+        "decision" => decision,
+        "decidedBy" => item["decidedBy"].to_s.strip.presence,
+        "decidedAt" => item["decidedAt"].to_s.strip.presence,
+        "decisionNote" => item["decisionNote"].to_s.strip
       }
     end
     steps.unshift(DEFAULT_DOCUMENT_FLOW.first.dup) unless steps.any? { |step| step["id"] == "request" }

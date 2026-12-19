@@ -13,9 +13,18 @@ fi
 
 # If running the rails server then create or migrate existing database.
 # Seed only fills an empty workspace; it must not wipe sessions on restart.
+# Retry because the database can refuse the first SSL handshake after a wake-up.
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
-  ./bin/rails db:prepare
-  ./bin/rails db:seed
+  tries=0
+  until ./bin/rails db:prepare && ./bin/rails db:seed; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 12 ]; then
+      echo "Database did not become ready after ${tries} attempts."
+      exit 1
+    fi
+    echo "Database not ready, retrying (${tries}/12)..."
+    sleep 5
+  done
 fi
 
 exec "${@}"
