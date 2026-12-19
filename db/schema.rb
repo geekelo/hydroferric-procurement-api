@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_14_081933) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_19_103000) do
   create_table "api_sessions", force: :cascade do |t|
     t.string "token"
     t.string "user_external_id"
