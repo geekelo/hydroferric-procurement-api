@@ -16,6 +16,7 @@ module Api
           return
         end
 
+        data = PasswordAuth.preserve_digests(data, workspace.state)
         data = data.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Backup restored.", "focus" => nil })
         workspace.replace!(data)
         render json: { workspace: workspace_payload(data) }
@@ -23,6 +24,7 @@ module Api
 
       def reset
         workspace.reset_demo!
+        PasswordAuth.ensure_digests!(workspace)
         next_state = workspace.state.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Demonstration data restored.", "focus" => nil })
         workspace.replace!(next_state)
         render json: { workspace: workspace_payload(next_state) }

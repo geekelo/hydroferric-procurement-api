@@ -2,16 +2,20 @@ module Api
   module V1
     class SessionsController < ApplicationController
       def create
-        user_id = params.require(:userId).to_s
-        user = Array(workspace.state["users"]).find { |item| item["id"] == user_id && item["active"] != false }
-        unless user
-          render json: { error: "That desk is not available." }, status: :unprocessable_entity
+        email = params.require(:email).to_s.strip.downcase
+        password = params.require(:password).to_s
+        user = Array(workspace.state["users"]).find do |item|
+          item["email"].to_s.strip.downcase == email && item["active"] != false
+        end
+
+        unless user && PasswordAuth.matches?(user["passwordDigest"], password)
+          render json: { error: "Email or password is incorrect." }, status: :unauthorized
           return
         end
 
-        session = ApiSession.create!(user_external_id: user_id)
+        session = ApiSession.create!(user_external_id: user["id"])
         @current_session = session
-        next_state = workspace.state.merge("sessionUserId" => user_id, "flash" => nil)
+        next_state = workspace.state.merge("sessionUserId" => user["id"], "flash" => nil)
         workspace.replace!(next_state)
 
         render json: {

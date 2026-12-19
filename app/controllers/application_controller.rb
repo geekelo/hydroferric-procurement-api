@@ -8,7 +8,7 @@ class ApplicationController < ActionController::API
   end
 
   def workspace
-    @workspace ||= Workspace.instance!
+    @workspace ||= PasswordAuth.ensure_digests!(Workspace.instance!)
   end
 
   def current_session
@@ -44,6 +44,6 @@ class ApplicationController < ActionController::API
   end
 
   def workspace_payload(state = workspace.state)
-    state.merge("sessionUserId" => current_user_id)
+    PasswordAuth.sanitize_state(state.merge("sessionUserId" => current_user_id))
   end
 end
