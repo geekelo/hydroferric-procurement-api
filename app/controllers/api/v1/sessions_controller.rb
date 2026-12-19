@@ -9,7 +9,6 @@ module Api
           return
         end
 
-        ApiSession.where(user_external_id: user_id).delete_all
         session = ApiSession.create!(user_external_id: user_id)
         @current_session = session
         next_state = workspace.state.merge("sessionUserId" => user_id, "flash" => nil)

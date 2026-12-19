@@ -15,6 +15,8 @@ bundle install
 bin/rails db:prepare db:seed
 ```
 
+`db:seed` creates the demonstration workspace only when it is missing. Existing requests and signed-in sessions stay in place across restarts. Use **Restore demonstration data** in the app, or `POST /api/v1/workspace/reset`, to wipe the workspace on purpose.
+
 Node 20+ is required for the domain engine (`domain/` + `scripts/apply-action.mjs`).
 
 ```bash

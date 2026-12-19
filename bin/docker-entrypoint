@@ -11,7 +11,8 @@ if [ "$(id -u)" = "0" ]; then
   exec runuser -u rails -- "$0" "$@"
 fi
 
-# If running the rails server then create or migrate existing database
+# If running the rails server then create or migrate existing database.
+# Seed only fills an empty workspace; it must not wipe sessions on restart.
 if [ "${1}" == "./bin/rails" ] && [ "${2}" == "server" ]; then
   ./bin/rails db:prepare
   ./bin/rails db:seed
