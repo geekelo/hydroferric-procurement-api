@@ -20,6 +20,7 @@ class Workspace < ApplicationRecord
     end
     record.normalize_document_flows!
     record.sweep_flagged_archive!
+    record.sweep_closed_comment_archive!
     record
   end
 
@@ -86,6 +87,7 @@ class Workspace < ApplicationRecord
     replace!(self.class.seed_from_file || DomainEngine.seed_payload)
     normalize_document_flows!
     sweep_flagged_archive!
+    sweep_closed_comment_archive!
   end
 
   def sweep_flagged_archive!
@@ -119,6 +121,28 @@ class Workspace < ApplicationRecord
       request["archivedBy"] = nil
       request["archiveNote"] = "Flagged for more than 30 days."
       changed = true
+    end
+    replace!(next_state) if changed
+    changed
+  end
+
+  def sweep_closed_comment_archive!
+    next_state = state.deep_dup
+    changed = false
+    cutoff = 30.days.ago
+    Array(next_state["projects"]).each do |project|
+      Array(project["documents"]).each do |document|
+        Array(document["comments"]).each do |comment|
+          next unless comment["resolved"] && !comment["hidden"] && !comment["archived"]
+
+          closed_at = Time.zone.parse((comment["resolvedAt"] || comment["at"]).to_s) rescue nil
+          next unless closed_at && closed_at <= cutoff
+
+          comment["archived"] = true
+          comment["archivedAt"] = Time.current.iso8601
+          changed = true
+        end
+      end
     end
     replace!(next_state) if changed
     changed
