@@ -20,6 +20,7 @@ class Workspace < ApplicationRecord
     end
     record.normalize_document_flows!
     record.normalize_saved_requests!
+    record.ensure_uncategorized_project!
     record.sweep_flagged_archive!
     record.sweep_closed_comment_archive!
     record
@@ -88,6 +89,7 @@ class Workspace < ApplicationRecord
     replace!(self.class.seed_from_file || DomainEngine.seed_payload)
     normalize_document_flows!
     normalize_saved_requests!
+    ensure_uncategorized_project!
     sweep_flagged_archive!
     sweep_closed_comment_archive!
   end
@@ -148,6 +150,47 @@ class Workspace < ApplicationRecord
     end
     replace!(next_state) if changed
     changed
+  end
+
+  def ensure_uncategorized_project!
+    next_state = state.deep_dup
+    projects = Array(next_state["projects"])
+    existing = projects.find { |project| project["id"] == "p-uncategorized" || project["uncategorized"] == true }
+    if existing
+      return false if existing["id"] == "p-uncategorized" && existing["uncategorized"] == true && existing["name"] == "Uncategorized Requests"
+
+      old_id = existing["id"]
+      existing["id"] = "p-uncategorized"
+      existing["name"] = "Uncategorized Requests"
+      existing["code"] = existing["code"].presence || "UNCAT"
+      existing["uncategorized"] = true
+      Array(next_state["requests"]).each do |request|
+        request["projectId"] = "p-uncategorized" if request["projectId"] == old_id
+      end
+    else
+      admin = Array(next_state["users"]).find { |user| user["role"] == "admin" && user["active"] != false }
+      projects.unshift(
+        "id" => "p-uncategorized",
+        "code" => "UNCAT",
+        "name" => "Uncategorized Requests",
+        "department" => "Administration",
+        "ownerId" => admin&.[]("id").to_s,
+        "budget" => 0,
+        "site" => "",
+        "paymentHold" => false,
+        "status" => "active",
+        "description" => "Requests stay here until they are filed against another project.",
+        "startDate" => "",
+        "endDate" => "",
+        "milestones" => [],
+        "updates" => [],
+        "documents" => [],
+        "uncategorized" => true
+      )
+      next_state["projects"] = projects
+    end
+    replace!(next_state)
+    true
   end
 
   def normalize_saved_requests!

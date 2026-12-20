@@ -89,7 +89,7 @@ class WorkspaceScope
     ids = Set.new
     own_request_projects = Array(@state["requests"]).select { |request| request["requesterId"] == @user["id"] }.map { |request| request["projectId"] }
     Array(@state["projects"]).each do |project|
-      next unless project["ownerId"] == @user["id"] || own_request_projects.include?(project["id"]) || project["department"] == @user["department"]
+      next unless project["id"] == "p-uncategorized" || project["uncategorized"] == true || project["ownerId"] == @user["id"] || own_request_projects.include?(project["id"]) || project["department"] == @user["department"]
 
       ids.add(project["id"])
     end
