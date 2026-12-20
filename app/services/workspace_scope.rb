@@ -13,7 +13,7 @@ class WorkspaceScope
   end
 
   def call
-    return strip_flag_requests(@state) if @user.blank? || ALL_RECORDS.include?(@user["role"])
+    return strip_private_requests(@state) if @user.blank? || ALL_RECORDS.include?(@user["role"])
 
     requests = Array(@state["requests"]).select { |request| can_open?(request) }
     request_ids = requests.map { |request| request["id"] }.to_set
@@ -38,7 +38,7 @@ class WorkspaceScope
       request_ids.include?(item["requestId"]) || item["assigneeId"] == @user["id"]
     end
 
-    strip_flag_requests(@state.merge(
+    strip_private_requests(@state.merge(
       "requests" => requests,
       "projects" => projects,
       "quotations" => quotations,
@@ -51,13 +51,18 @@ class WorkspaceScope
 
   private
 
-  def strip_flag_requests(payload)
-    return payload if %w[admin management].include?(@user&.[]("role"))
-
+  def strip_private_requests(payload)
     requests = Array(payload["requests"]).map do |request|
-      next request unless request.is_a?(Hash) && request.key?("flagRequests")
+      next request unless request.is_a?(Hash)
 
-      request.except("flagRequests")
+      next_request = request
+      unless %w[admin management].include?(@user&.[]("role"))
+        next_request = next_request.except("flagRequests") if next_request.key?("flagRequests")
+      end
+      unless %w[admin management].include?(@user&.[]("role")) || next_request["requesterId"] == @user&.[]("id")
+        next_request = next_request.except("editRequests") if next_request.key?("editRequests")
+      end
+      next_request
     end
     payload.merge("requests" => requests)
   end

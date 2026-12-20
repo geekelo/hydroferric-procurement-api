@@ -26,7 +26,7 @@ module Api
       def reset
         workspace.reset_demo!
         PasswordAuth.ensure_digests!(workspace)
-        next_state = workspace.state.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Demonstration data restored.", "focus" => nil })
+        next_state = workspace.state.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Workspace cleared.", "focus" => nil })
         workspace.replace!(next_state)
         WorkspaceBroadcast.call
         render json: { workspace: workspace_payload(next_state) }

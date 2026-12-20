@@ -19,6 +19,7 @@ class Workspace < ApplicationRecord
       record = create!(payload: payload, version: payload["version"] || 1)
     end
     record.normalize_document_flows!
+    record.normalize_saved_requests!
     record.sweep_flagged_archive!
     record.sweep_closed_comment_archive!
     record
@@ -86,6 +87,7 @@ class Workspace < ApplicationRecord
     StoredFile.delete_all
     replace!(self.class.seed_from_file || DomainEngine.seed_payload)
     normalize_document_flows!
+    normalize_saved_requests!
     sweep_flagged_archive!
     sweep_closed_comment_archive!
   end
@@ -143,6 +145,20 @@ class Workspace < ApplicationRecord
           changed = true
         end
       end
+    end
+    replace!(next_state) if changed
+    changed
+  end
+
+  def normalize_saved_requests!
+    next_state = state.deep_dup
+    requests = Array(next_state["requests"])
+    changed = false
+    requests.each do |request|
+      next unless request["status"] == "draft"
+
+      request["status"] = "saved"
+      changed = true
     end
     replace!(next_state) if changed
     changed
