@@ -9,6 +9,9 @@ Rails.application.routes.draw do
         post :reset
       end
       resources :commands, only: %i[create]
+      resources :files, only: %i[create show] do
+        member { get :download }
+      end
     end
   end
 end

@@ -10,7 +10,10 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_12_19_103000) do
+ActiveRecord::Schema[7.2].define(version: 2026_12_20_072000) do
+  # These are extensions that must be enabled in order to support this database
+  enable_extension "plpgsql"
+
   create_table "api_sessions", force: :cascade do |t|
     t.string "token"
     t.string "user_external_id"
@@ -18,6 +21,17 @@ ActiveRecord::Schema[7.2].define(version: 2026_12_19_103000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["token"], name: "index_api_sessions_on_token", unique: true
+  end
+
+  create_table "stored_files", id: :string, force: :cascade do |t|
+    t.string "filename", null: false
+    t.string "content_type", null: false
+    t.integer "byte_size", null: false
+    t.binary "data", null: false
+    t.string "uploaded_by"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["uploaded_by"], name: "index_stored_files_on_uploaded_by"
   end
 
   create_table "workspaces", force: :cascade do |t|

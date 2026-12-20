@@ -82,6 +82,7 @@ class Workspace < ApplicationRecord
   end
 
   def reset_demo!
+    StoredFile.delete_all
     replace!(self.class.seed_from_file || DomainEngine.seed_payload)
     normalize_document_flows!
     sweep_flagged_archive!
