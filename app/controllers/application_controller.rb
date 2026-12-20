@@ -44,6 +44,7 @@ class ApplicationController < ActionController::API
   end
 
   def workspace_payload(state = workspace.state)
-    PasswordAuth.sanitize_state(state.merge("sessionUserId" => current_user_id))
+    scoped = WorkspaceScope.for_user(state.merge("sessionUserId" => current_user_id), current_user_id)
+    PasswordAuth.sanitize_state(scoped)
   end
 end

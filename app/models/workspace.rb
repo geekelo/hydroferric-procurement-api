@@ -19,6 +19,7 @@ class Workspace < ApplicationRecord
       record = create!(payload: payload, version: payload["version"] || 1)
     end
     record.normalize_document_flows!
+    record.sweep_flagged_archive!
     record
   end
 
@@ -55,7 +56,11 @@ class Workspace < ApplicationRecord
         "decision" => decision,
         "decidedBy" => item["decidedBy"].to_s.strip.presence,
         "decidedAt" => item["decidedAt"].to_s.strip.presence,
-        "decisionNote" => item["decisionNote"].to_s.strip
+        "decisionNote" => item["decisionNote"].to_s.strip,
+        "flagged" => item["flagged"] == true,
+        "flaggedBy" => item["flaggedBy"].to_s.strip.presence,
+        "flaggedAt" => item["flaggedAt"].to_s.strip.presence,
+        "flagNote" => item["flagNote"].to_s.strip
       }
     end
     steps.unshift(DEFAULT_DOCUMENT_FLOW.first.dup) unless steps.any? { |step| step["id"] == "request" }
@@ -79,6 +84,43 @@ class Workspace < ApplicationRecord
   def reset_demo!
     replace!(self.class.seed_from_file || DomainEngine.seed_payload)
     normalize_document_flows!
+    sweep_flagged_archive!
+  end
+
+  def sweep_flagged_archive!
+    next_state = state.deep_dup
+    requests = Array(next_state["requests"])
+    projects = Array(next_state["projects"])
+    changed = false
+    cutoff = 30.days.ago
+    requests.each do |request|
+      next if request["archived"]
+
+      times = []
+      times << request["flaggedAt"] if request["flagged"] && request["flaggedAt"].present?
+      Array(request["documentFlow"]).each do |step|
+        times << step["flaggedAt"] if step["flagged"] && step["flaggedAt"].present?
+      end
+      project = projects.find { |item| item["id"] == request["projectId"] }
+      Array(project && project["documents"]).each do |document|
+        next unless document["requestId"] == request["id"] && document["flagged"] && document["flaggedAt"].present?
+
+        times << document["flaggedAt"]
+      end
+      started = times.compact.min
+      next if started.blank?
+
+      flagged_at = Time.zone.parse(started.to_s) rescue nil
+      next unless flagged_at && flagged_at <= cutoff
+
+      request["archived"] = true
+      request["archivedAt"] = Time.current.iso8601
+      request["archivedBy"] = nil
+      request["archiveNote"] = "Flagged for more than 30 days."
+      changed = true
+    end
+    replace!(next_state) if changed
+    changed
   end
 
   def normalize_document_flows!
