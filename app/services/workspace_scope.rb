@@ -13,7 +13,7 @@ class WorkspaceScope
   end
 
   def call
-    return @state if @user.blank? || ALL_RECORDS.include?(@user["role"])
+    return strip_flag_requests(@state) if @user.blank? || ALL_RECORDS.include?(@user["role"])
 
     requests = Array(@state["requests"]).select { |request| can_open?(request) }
     request_ids = requests.map { |request| request["id"] }.to_set
@@ -38,7 +38,7 @@ class WorkspaceScope
       request_ids.include?(item["requestId"]) || item["assigneeId"] == @user["id"]
     end
 
-    @state.merge(
+    strip_flag_requests(@state.merge(
       "requests" => requests,
       "projects" => projects,
       "quotations" => quotations,
@@ -46,10 +46,21 @@ class WorkspaceScope
       "invoices" => invoices,
       "payments" => payments,
       "verifications" => verifications
-    )
+    ))
   end
 
   private
+
+  def strip_flag_requests(payload)
+    return payload if %w[admin management].include?(@user&.[]("role"))
+
+    requests = Array(payload["requests"]).map do |request|
+      next request unless request.is_a?(Hash) && request.key?("flagRequests")
+
+      request.except("flagRequests")
+    end
+    payload.merge("requests" => requests)
+  end
 
   def can_open?(request)
     return true if request["requesterId"] == @user["id"]
