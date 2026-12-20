@@ -4,7 +4,7 @@ module Api
       before_action :require_session!, only: %i[show update reset]
 
       def show
-        state = workspace.state.merge("sessionUserId" => current_user_id)
+        state = workspace.state.merge("sessionUserId" => current_user_id, "flash" => nil)
         workspace.replace!(state) if workspace.state["sessionUserId"] != current_user_id
         render json: { workspace: workspace_payload(state) }
       end
@@ -19,6 +19,7 @@ module Api
         data = PasswordAuth.preserve_digests(data, workspace.state)
         data = data.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Backup restored.", "focus" => nil })
         workspace.replace!(data)
+        WorkspaceBroadcast.call
         render json: { workspace: workspace_payload(data) }
       end
 
@@ -27,6 +28,7 @@ module Api
         PasswordAuth.ensure_digests!(workspace)
         next_state = workspace.state.merge("sessionUserId" => current_user_id, "flash" => { "tone" => "good", "text" => "Demonstration data restored.", "focus" => nil })
         workspace.replace!(next_state)
+        WorkspaceBroadcast.call
         render json: { workspace: workspace_payload(next_state) }
       end
     end

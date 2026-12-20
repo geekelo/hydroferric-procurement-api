@@ -31,6 +31,7 @@ module Api
 
         next_state = next_state.merge("sessionUserId" => current_user_id)
         workspace.replace!(next_state)
+        WorkspaceBroadcast.call
         render json: { workspace: workspace_payload(next_state) }
       end
 
