@@ -35,40 +35,45 @@ export const URGENCIES = [
 export const UNITS = ['pcs', 'sets', 'lots', 'kg', 'litres', 'metres', 'days']
 
 export const FLOW = [
-  { id: 'request', index: '01', title: 'Request and approval', text: 'Submission, review and initial approval.' },
+  { id: 'request', index: '01', title: 'Request and Approval', text: 'Submission, review and initial approval.' },
   { id: 'quotation', index: '02', title: 'Quotation', text: 'Sourcing, comparison, recommendation and designated approval.' },
-  { id: 'po', index: '03', title: 'Purchase order', text: 'A numbered order is issued only after quotation approval.' },
-  { id: 'verify', index: '04', title: 'Verify delivery', text: 'Match the invoice to the order, then confirm the milestone.' },
+  { id: 'po', index: '03', title: 'Purchase Order', text: 'A numbered order is issued only after quotation approval.' },
+  { id: 'verify', index: '04', title: 'Verify Delivery', text: 'Match the invoice to the order, then confirm the milestone.' },
   { id: 'pay', index: '05', title: 'Payment', text: 'Schedule, authorise, record confirmation and notify the supplier.' },
-  { id: 'close', index: '06', title: 'Close-out', text: 'Reconcile expenditure, commitments and the audit history.' },
+  { id: 'close', index: '06', title: 'Close-Out', text: 'Reconcile expenditure, commitments and the audit history.' },
 ]
 
 export const REQUEST_STATUS = {
   saved: { label: 'Saved', tone: 'neutral' },
   returned: { label: 'Returned', tone: 'warn' },
   rejected: { label: 'Rejected', tone: 'bad' },
-  in_approval: { label: 'In approval', tone: 'info' },
+  in_approval: { label: 'In Approval', tone: 'info' },
   approved: { label: 'Approved', tone: 'good' },
   sourcing: { label: 'Sourcing', tone: 'teal' },
-  recommended: { label: 'With approver', tone: 'purple' },
-  po_issued: { label: 'Order issued', tone: 'good' },
+  recommended: { label: 'With Approver', tone: 'purple' },
+  po_issued: { label: 'Order Issued', tone: 'good' },
   closed: { label: 'Closed', tone: 'neutral' },
   cancelled: { label: 'Cancelled', tone: 'bad' },
   flagged: { label: 'Flagged', tone: 'bad' },
   archived: { label: 'Archived', tone: 'neutral' },
   processing: { label: 'Processing', tone: 'info' },
-  unpaid_in_progress: { label: 'Unpaid in progress', tone: 'warn' },
-  partly_paid_in_progress: { label: 'Partly paid in progress', tone: 'teal' },
-  unpaid_done: { label: 'Unpaid done', tone: 'warn' },
-  partly_paid_done: { label: 'Partly paid done', tone: 'teal' },
-  paid_completed: { label: 'Paid and completed', tone: 'good' },
+  unpaid_in_progress: { label: 'Unpaid in Progress', tone: 'warn' },
+  partly_paid_in_progress: { label: 'Partly Paid in Progress', tone: 'teal' },
+  paid_in_progress: { label: 'Paid in Progress', tone: 'good' },
+  unpaid_done: { label: 'Unpaid Done', tone: 'warn' },
+  partly_paid_done: { label: 'Partly Paid Done', tone: 'teal' },
+  paid_done: { label: 'Paid Done', tone: 'good' },
+  paid_completed: { label: 'Paid and Completed', tone: 'good' },
+  completed: { label: 'Completed', tone: 'good' },
+  paused: { label: 'Paused', tone: 'warn' },
+  abandoned: { label: 'Abandoned', tone: 'bad' },
 }
 
 export const QUOTE_STATUS = {
   received: { label: 'Received', tone: 'info' },
   recommended: { label: 'Recommended', tone: 'purple' },
   approved: { label: 'Approved', tone: 'good' },
-  rejected: { label: 'Not selected', tone: 'bad' },
+  rejected: { label: 'Not Selected', tone: 'bad' },
   superseded: { label: 'Superseded', tone: 'neutral' },
 }
 
@@ -79,14 +84,14 @@ export const PO_STATUS = {
 }
 
 export const INVOICE_STATUS = {
-  submitted: { label: 'Awaiting match', tone: 'info' },
+  submitted: { label: 'Awaiting Match', tone: 'info' },
   mismatch: { label: 'Mismatch', tone: 'warn' },
   duplicate: { label: 'Duplicate', tone: 'bad' },
-  held: { label: 'Payment held', tone: 'warn' },
+  held: { label: 'Payment Held', tone: 'warn' },
   approved: { label: 'Approved', tone: 'good' },
   scheduled: { label: 'Scheduled', tone: 'purple' },
-  partially_paid: { label: 'Partially paid', tone: 'teal' },
-  paid: { label: 'Fully paid', tone: 'good' },
+  partially_paid: { label: 'Partially Paid', tone: 'teal' },
+  paid: { label: 'Fully Paid', tone: 'good' },
   rejected: { label: 'Rejected', tone: 'bad' },
 }
 
@@ -97,16 +102,18 @@ export const VERIFY_STATUS = {
 }
 
 export const SCHEDULE_STATUS = {
-  draft: { label: 'Draft schedule', tone: 'neutral' },
-  pending_approval: { label: 'Awaiting authorisation', tone: 'info' },
+  draft: { label: 'Draft Schedule', tone: 'neutral' },
+  pending_approval: { label: 'Awaiting Authorisation', tone: 'info' },
   authorised: { label: 'Authorised', tone: 'good' },
   rejected: { label: 'Rejected', tone: 'bad' },
   completed: { label: 'Completed', tone: 'neutral' },
 }
 
 export const PAYMENT_STATUS = {
-  authorised: { label: 'Authorised', tone: 'info' },
-  confirmed: { label: 'Confirmed', tone: 'good' },
+  authorised: { label: 'Scheduled', tone: 'info' },
+  paying: { label: 'Paying', tone: 'teal' },
+  confirmed: { label: 'Disbursed', tone: 'good' },
+  deleted: { label: 'Deleted', tone: 'bad' },
 }
 
 export const ROLE_TONE = {
@@ -124,6 +131,41 @@ export function roleLabel(role) {
   return ROLES.find((item) => item.id === role)?.label || role
 }
 
+export const JOB_STATUS_PARTS = {
+  unpaid_in_progress: [
+    { label: 'Unpaid', tone: 'warn' },
+    { label: 'In Progress', tone: 'info' },
+  ],
+  partly_paid_in_progress: [
+    { label: 'Partly Paid', tone: 'teal' },
+    { label: 'In Progress', tone: 'info' },
+  ],
+  paid_in_progress: [
+    { label: 'Paid', tone: 'good' },
+    { label: 'In Progress', tone: 'info' },
+  ],
+  unpaid_done: [
+    { label: 'Unpaid', tone: 'warn' },
+    { label: 'Done', tone: 'good' },
+  ],
+  partly_paid_done: [
+    { label: 'Partly Paid', tone: 'teal' },
+    { label: 'Done', tone: 'good' },
+  ],
+  paid_done: [
+    { label: 'Paid', tone: 'good' },
+    { label: 'Done', tone: 'good' },
+  ],
+  paid_completed: [
+    { label: 'Paid', tone: 'good' },
+    { label: 'Completed', tone: 'good' },
+  ],
+}
+
 export function statusMeta(map, status) {
   return map[status] || { label: status || '—', tone: 'neutral' }
+}
+
+export function requestStatusParts(status) {
+  return JOB_STATUS_PARTS[status] || null
 }

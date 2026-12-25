@@ -3,7 +3,7 @@
 // Used by the Rails API so domain rules stay in the shared JS reducer.
 
 import { readFileSync, writeFileSync } from 'node:fs'
-import { reducer } from '../domain/reducer.js'
+import { ensureApprovedCosts, ensureDocumentFlows, ensurePaymentProgress, ensureRecurrentPaymentInstances, ensureRequestComments, ensureRequestOfficers, ensureScheduledRequestPayments, reducer } from '../domain/reducer.js'
 import { createSeed } from '../domain/seed.js'
 
 function usage() {
@@ -20,6 +20,18 @@ if (args[0] === '--seed') {
   const seed = { ...createSeed(), flash: null }
   const json = JSON.stringify(seed)
   if (out) writeFileSync(out, json)
+  else process.stdout.write(json)
+  process.exit(0)
+}
+
+if (args[0] === '--hydrate') {
+  const statePath = args[1]
+  const outPath = args[2] || ''
+  if (!statePath) usage()
+  const state = JSON.parse(readFileSync(statePath, 'utf8'))
+  const next = ensurePaymentProgress(ensureRecurrentPaymentInstances(ensureApprovedCosts(ensureDocumentFlows(ensureScheduledRequestPayments(ensureRequestOfficers(ensureRequestComments(state)))))))
+  const json = JSON.stringify(next)
+  if (outPath) writeFileSync(outPath, json)
   else process.stdout.write(json)
   process.exit(0)
 }

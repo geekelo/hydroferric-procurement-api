@@ -1,11 +1,11 @@
-import { canManageRequest } from './desk.js'
+import { canManageRequest, isRequestCreator, isRequestOfficer } from './desk.js'
 import { hasPrivilege } from './privileges.js'
 import { approvalCandidates, usersForLevel } from './workflow.js'
 
 export const DEFAULT_DOCUMENT_STEPS = [
   {
     id: 'request',
-    label: 'Request initiating documents',
+    label: 'Request Initiating Documents',
     description: 'Documents that start this request.',
     before: 'the request can be approved',
     locked: true,
@@ -25,7 +25,10 @@ export function defaultDocumentFlow() {
 
 export function normalizeDocumentStep(step) {
   const id = String(step?.id || '').trim()
-  const label = String(step?.label || '').trim()
+  const storedLabel = String(step?.label || '').trim()
+  const label = id === 'request' && (!storedLabel || storedLabel === 'Request initiating documents')
+    ? 'Request Initiating Documents'
+    : storedLabel
   const before = String(step?.before || 'the next action can proceed').trim()
   const storedDescription = String(step?.description || '').trim()
   const description = storedDescription && !(id === 'request' && storedDescription === 'the request can be approved')
@@ -33,6 +36,9 @@ export function normalizeDocumentStep(step) {
     : (id === 'request' ? 'Documents that start this request.' : before)
   const approverId = String(step?.approverId || '').trim() || null
   const decision = ['approved', 'rejected'].includes(step?.decision) ? step.decision : null
+  const priorApproverIds = [...new Set((Array.isArray(step?.priorApproverIds) ? step.priorApproverIds : [])
+    .map((id) => String(id || '').trim())
+    .filter((id) => id && id !== approverId))]
   return {
     id,
     label,
@@ -40,6 +46,7 @@ export function normalizeDocumentStep(step) {
     before,
     locked: true,
     approverId,
+    priorApproverIds,
     decision,
     decidedBy: step?.decidedBy || null,
     decidedAt: step?.decidedAt || null,
@@ -48,19 +55,25 @@ export function normalizeDocumentStep(step) {
     flaggedBy: step?.flaggedBy || null,
     flaggedAt: step?.flaggedAt || null,
     flagNote: String(step?.flagNote || '').trim(),
+    paymentInvoice: Boolean(step?.paymentInvoice),
   }
+}
+
+function legacySharedFlow(steps) {
+  return (steps || []).filter((step) => LEGACY_SHARED_STAGE_IDS.has(String(step?.id || '').trim())).length >= 2
 }
 
 export function documentStepsFor(request) {
   const steps = request?.documentFlow
-  const source = Array.isArray(steps) && steps.length ? steps : defaultDocumentFlow()
-  const flow = source
+  const source = Array.isArray(steps) ? steps : []
+  const dropLegacy = legacySharedFlow(source)
+  return source
     .map((step) => normalizeDocumentStep(step))
-    .filter((step) => step.id && step.label && !LEGACY_SHARED_STAGE_IDS.has(step.id))
-  if (!flow.some((step) => step.id === 'request')) {
-    return [...defaultDocumentFlow(), ...flow]
-  }
-  return flow.length ? flow : defaultDocumentFlow()
+    .filter((step) => step.id && step.label && !(dropLegacy && LEGACY_SHARED_STAGE_IDS.has(step.id)))
+}
+
+export function firstDocumentStep(request) {
+  return documentStepsFor(request)[0] || null
 }
 
 export function openFlowStepId(state, request) {
@@ -96,11 +109,10 @@ export function flowStepReviewed(state, request, stepId) {
 
 // Approval officers review and approve. They never upload into the document flow.
 const APPROVAL_ROLES = new Set(['reviewer', 'approver', 'verifier'])
-// Non-approval roles file documents: HOD (requester), procurement, accounts, MD and site admin.
+// Non-approval roles file documents: HOD (requester), procurement, MD and site admin.
+// Accounts can still attach invoice files, but they do not upload into a request stage.
 const UPLOAD_ROLES = ['requester', 'procurement', 'finance', 'management', 'admin']
 const APPROVE_ROLES = ['reviewer', 'approver', 'verifier', 'management', 'admin']
-const APPROVED_REQUEST = new Set(['approved', 'sourcing', 'recommended', 'po_issued', 'closed'])
-
 export function canFileDocuments(user) {
   return Boolean(user && hasPrivilege(user, 'act_file_documents') && UPLOAD_ROLES.includes(user.role) && !APPROVAL_ROLES.has(user.role))
 }
@@ -122,6 +134,31 @@ export function assignedDocumentApproverId(request, stepId) {
   return step?.approverId || null
 }
 
+export function documentReviewerIds(rows) {
+  const ids = new Set()
+  for (const file of rows || []) {
+    if (file?.approvedBy) ids.add(file.approvedBy)
+    if (file?.rejectedBy) ids.add(file.rejectedBy)
+  }
+  return ids
+}
+
+export function priorApproverIdsAfterChange(step, rows, nextApproverId) {
+  const previous = Array.isArray(step?.priorApproverIds) ? step.priorApproverIds : []
+  const reviewed = documentReviewerIds(rows)
+  const next = previous.filter((id) => id && id !== nextApproverId)
+  if (step?.approverId && step.approverId !== nextApproverId && reviewed.has(step.approverId) && !next.includes(step.approverId)) {
+    next.push(step.approverId)
+  }
+  return next
+}
+
+export function listedPriorApproverIds(step, rows) {
+  const reviewed = documentReviewerIds(rows)
+  return (Array.isArray(step?.priorApproverIds) ? step.priorApproverIds : [])
+    .filter((id) => id && id !== step?.approverId && reviewed.has(id))
+}
+
 export function canApproveAssignedDocument(state, user, request, stepId) {
   if (!user || user.active === false) return false
   if (!request) return canApproveDocuments(user)
@@ -136,14 +173,29 @@ export function canFileOnProject(user, project) {
   return true
 }
 
+export function canFileOnRequest(user, request, project) {
+  if (!user || user.active === false || !request) return false
+  if (user.role === 'finance') return false
+  if (canManageRequest(user, request)) return true
+  if (isRequestCreator(user, request) && !isRequestOfficer(user, request)) return false
+  return canFileOnProject(user, project)
+}
+
+export function canUploadMobilizationReceipt(user, request, project) {
+  if (!user || user.active === false || !request) return false
+  if (user.role === 'finance') return canFileDocuments(user)
+  return canFileOnRequest(user, request, project)
+}
+
 export function canEditDocumentFlow(user, request, _state) {
   return canManageRequest(user, request)
 }
 
-// Anyone who can open the request can read the flow and leave a stage comment.
+// Anyone who can open the request can read the flow and leave a comment on the request.
 export function canCommentOnRequest(user, state, request) {
   if (!user || !request || user.active === false) return false
   if (['management', 'finance', 'admin', 'procurement', 'approver', 'reviewer', 'verifier'].includes(user.role)) return true
+  if (isRequestOfficer(user, request)) return true
   if (user.role === 'requester' && (request.requesterId === user.id || request.department === user.department)) return true
   const levels = [...(request.approval?.levels || []), ...(request.quoteApproval?.levels || [])]
   if (levels.some((level) => usersForLevel(state, level).includes(user.id))) return true
@@ -155,86 +207,92 @@ export const COMMENT_ARCHIVE_DAYS = 30
 
 export function canResolveRequestComments(user, request) {
   if (!user || !request || user.active === false) return false
-  if (request.requesterId === user.id) return true
-  return user.role === 'requester' && request.department === user.department
+  return user.role === 'admin' || isRequestOfficer(user, request)
 }
 
 export function commentRequestHref(comment) {
   const requestId = comment?.request?.id || comment?.requestId
   if (!requestId) return '#/comments'
   const params = new URLSearchParams()
-  if (comment.category) params.set('stage', comment.category)
-  if (comment.documentId) params.set('document', comment.documentId)
   if (comment.id) params.set('comment', comment.id)
   const query = params.toString()
   return `#/requests/${requestId}${query ? `?${query}` : ''}`
 }
 
-export function sweepClosedCommentArchive(state, now = Date.now()) {
-  if (!state?.projects) return state
-  let changed = false
-  const cutoff = COMMENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000
-  const projects = state.projects.map((project) => {
+// Older workspaces stored comments on documents. Lift them onto the request once.
+export function ensureRequestComments(state) {
+  if (!state?.requests) return state
+  const lifted = new Map()
+  let documentsChanged = false
+  const projects = (state.projects || []).map((project) => {
     let projectChanged = false
     const documents = (project.documents || []).map((document) => {
       if (!document.comments?.length) return document
-      let documentChanged = false
-      const comments = document.comments.map((comment) => {
-        if (!comment.resolved || comment.hidden || comment.archived) return comment
-        const closedAt = comment.resolvedAt || comment.at
-        const age = now - new Date(closedAt).getTime()
-        if (!Number.isFinite(age) || age < cutoff) return comment
-        documentChanged = true
-        projectChanged = true
-        changed = true
-        return { ...comment, archived: true, archivedAt: new Date(now).toISOString() }
-      })
-      return documentChanged ? { ...document, comments } : document
+      if (document.requestId) {
+        const rows = lifted.get(document.requestId) || []
+        for (const comment of document.comments) rows.push(comment)
+        lifted.set(document.requestId, rows)
+      }
+      projectChanged = true
+      documentsChanged = true
+      return { ...document, comments: [] }
     })
     return projectChanged ? { ...project, documents } : project
   })
-  return changed ? { ...state, projects } : state
+  let requestsChanged = false
+  const requests = state.requests.map((request) => {
+    const existing = Array.isArray(request.comments) ? request.comments : []
+    const extra = (lifted.get(request.id) || []).filter((comment) => !existing.some((entry) => entry.id === comment.id))
+    if (Array.isArray(request.comments) && !extra.length) return request
+    requestsChanged = true
+    return { ...request, comments: extra.length ? [...existing, ...extra] : existing }
+  })
+  if (!documentsChanged && !requestsChanged) return state
+  return {
+    ...state,
+    requests: requestsChanged ? requests : state.requests,
+    projects: documentsChanged ? projects : state.projects,
+  }
+}
+
+export function sweepClosedCommentArchive(state, now = Date.now()) {
+  if (!state?.requests) return state
+  let changed = false
+  const cutoff = COMMENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000
+  const requests = state.requests.map((request) => {
+    if (!request.comments?.length) return request
+    let requestChanged = false
+    const comments = request.comments.map((comment) => {
+      if (!comment.resolved || comment.hidden || comment.archived) return comment
+      const closedAt = comment.resolvedAt || comment.at
+      const age = now - new Date(closedAt).getTime()
+      if (!Number.isFinite(age) || age < cutoff) return comment
+      requestChanged = true
+      changed = true
+      return { ...comment, archived: true, archivedAt: new Date(now).toISOString() }
+    })
+    return requestChanged ? { ...request, comments } : request
+  })
+  return changed ? { ...state, requests } : state
 }
 
 export function commentsForRequest(state, requestId) {
-  const rows = []
   const request = (state.requests || []).find((item) => item.id === requestId)
-  for (const project of state.projects || []) {
-    for (const document of project.documents || []) {
-      if (document.requestId !== requestId) continue
-      for (const comment of document.comments || []) {
-        rows.push({
-          ...comment,
-          documentId: document.id,
-          documentName: document.name,
-          projectId: project.id,
-          category: visibleDocumentCategory(request, document.category),
-          description: document.description || '',
-        })
-      }
-    }
-  }
-  return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
+  return [...(request?.comments || [])].sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
 }
 
 export function menuComments(state, user) {
   const rows = []
-  for (const project of state.projects || []) {
-    for (const document of project.documents || []) {
-      const request = state.requests.find((item) => item.id === document.requestId)
-      if (!request || !canCommentOnRequest(user, state, request)) continue
-      for (const comment of document.comments || []) {
-        if (comment.hidden) continue
-        rows.push({
-          ...comment,
-          documentId: document.id,
-          documentName: document.name,
-          projectId: project.id,
-          category: visibleDocumentCategory(request, document.category),
-          request,
-          description: document.description || '',
-        })
-      }
+  for (const request of state.requests || []) {
+    if (!canCommentOnRequest(user, state, request)) continue
+    for (const comment of request.comments || []) {
+      if (comment.hidden) continue
+      rows.push({
+        ...comment,
+        requestId: request.id,
+        projectId: request.projectId,
+        request,
+      })
     }
   }
   return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))
@@ -261,7 +319,6 @@ export function visibleDocumentCategory(request, category) {
   const filed = filedCategory(category)
   const steps = documentStepsFor(request)
   if (steps.some((step) => step.id === filed)) return filed
-  if (steps.some((step) => step.id === 'request')) return 'request'
   return steps[0]?.id || filed
 }
 
@@ -269,22 +326,6 @@ export function documentsForRequest(state, request) {
   if (!request) return []
   const project = state.projects.find((item) => item.id === request.projectId)
   const rows = []
-  for (const file of request.attachments || []) {
-    push(rows, {
-      id: `att-${file.id}`,
-      category: 'request',
-      name: file.name,
-      size: file.size,
-      type: file.type || '',
-      fileId: file.fileId || '',
-      requestId: request.id,
-      uploadedBy: request.requesterId,
-      uploadedAt: request.createdAt,
-      source: 'Request',
-      status: APPROVED_REQUEST.has(request.status) ? 'approved' : 'pending',
-      stored: false,
-    })
-  }
   for (const quote of state.quotations.filter((item) => item.requestId === request.id && item.attachmentName && ['approved', 'recommended'].includes(item.status))) {
     push(rows, {
       id: `quote-${quote.id}`,
@@ -334,7 +375,6 @@ export function documentsForRequest(state, request) {
       projectId: project.id,
       category,
       description: file.description || '',
-      comments: file.comments || [],
       source: 'Filed on the request',
       status: file.status === 'rejected' ? 'rejected' : file.status === 'approved' || (file.category === 'invoice' && !file.status) ? 'approved' : 'pending',
       stored: true,
@@ -389,7 +429,7 @@ export function documentsAccepted(files) {
   return rows.length > 0 && rows.every((file) => file.status === 'approved')
 }
 
-const PAST_DOCUMENT_GATE = new Set(['approved', 'sourcing', 'recommended', 'po_issued', 'closed'])
+const PAST_DOCUMENT_GATE = new Set(['approved', 'sourcing', 'recommended', 'po_issued', 'closed', 'completed', 'paused', 'abandoned'])
 
 export function stageSettled(request, stepId, files) {
   const step = documentStepsFor(request).find((item) => item.id === stepId)
@@ -403,6 +443,7 @@ export function stepLock(state, request, stepId) {
   const steps = documentStepsFor(request)
   const index = steps.findIndex((step) => step.id === stepId)
   if (index <= 0 || !request) return ''
+  if (steps[index]?.paymentInvoice) return ''
   const previous = steps[index - 1]
   const files = documentsForRequest(state, request).filter((file) => file.category === previous.id)
   if (stageSettled(request, previous.id, files)) return ''
@@ -423,10 +464,89 @@ export function approvalBlock(state, request, throughStepId) {
   return `${missing.map((step) => step.label).join(', ')} must be approved on this request before this can be approved.`
 }
 
+export function firstStageApprovalBlock(state, request) {
+  const first = firstDocumentStep(request)
+  if (!first) return 'Add the first stage before this request can be submitted.'
+  return approvalBlock(state, request, first.id)
+}
+
+function unusedDefaultFirstStage(state, request) {
+  const flow = Array.isArray(request?.documentFlow) ? request.documentFlow : []
+  if (flow.length !== 1) return false
+  const step = flow[0]
+  if (String(step?.id || '') !== 'request' || step?.decision) return false
+  const project = (state.projects || []).find((item) => item.id === request.projectId)
+  return !(project?.documents || []).some((file) => file.requestId === request.id && (!file.category || file.category === 'request'))
+}
+
+export function ensureDocumentFlows(state) {
+  return {
+    ...state,
+    requests: (state.requests || []).map((request) => (
+      unusedDefaultFirstStage(state, request) ? { ...request, documentFlow: [] } : request
+    )),
+  }
+}
+
 export function mobilizationCloseBlock(state, request) {
   if (!documentStepsFor(request).some((step) => step.id === 'mobilization')) return ''
   const paid = documentsForRequest(state, request).filter((file) => file.category === 'mobilization' && file.status === 'approved' && file.paymentStatus === 'paid')
   if (paid.some((file) => !file.receiptName)) return 'Upload a receipt beside each mobilisation invoice that is marked paid.'
   if (!paid.length) return 'Mark a mobilisation invoice paid and upload its receipt before this requisition can be closed.'
   return ''
+}
+
+export function looksLikeQuotation(...parts) {
+  return parts.some((part) => /\bquot(?:e|es|ation|ations)\b/i.test(String(part || '')))
+}
+
+export function quotationDocumentsOnStage(state, request, stepId) {
+  return documentsForRequest(state, request).filter((file) => (
+    file.category === stepId && looksLikeQuotation(file.name, file.description, file.source)
+  ))
+}
+
+export function stageContainsQuotation(state, request, step) {
+  if (!step) return false
+  if (looksLikeQuotation(step.label, step.description, step.before, step.id)) return true
+  return quotationDocumentsOnStage(state, request, step.id).length > 0
+}
+
+export function quotationAmountOnStage(state, request, stepId) {
+  const amounts = quotationDocumentsOnStage(state, request, stepId)
+    .filter((file) => file.status !== 'rejected')
+    .map((file) => Number(file.amount))
+    .filter((value) => value > 0)
+  if (!amounts.length) return 0
+  return amounts.reduce((sum, value) => sum + value, 0)
+}
+
+export function approvedCostFromStages(state, request) {
+  if (!request) return null
+  const steps = documentStepsFor(request)
+  for (const step of steps) {
+    if (step.decision !== 'approved' || !stageContainsQuotation(state, request, step)) continue
+    const quoted = quotationAmountOnStage(state, request, step.id)
+    const amount = quoted > 0 ? quoted : (request.items || []).reduce((sum, item) => sum + Number(item.qty) * Number(item.unitCost), 0)
+    if (!(amount > 0)) continue
+    return {
+      approvedCost: amount,
+      approvedCostStageId: step.id,
+      approvedCostStageLabel: step.label,
+      approvedCostSource: 'stage',
+    }
+  }
+  return null
+}
+
+export function ensureApprovedCosts(state) {
+  let changed = false
+  const requests = (state.requests || []).map((request) => {
+    if (request.approvedCost != null && request.approvedCost !== '') return request
+    const filled = approvedCostFromStages(state, request)
+    if (!filled) return request
+    changed = true
+    return { ...request, ...filled }
+  })
+  return changed ? { ...state, requests } : state
 }

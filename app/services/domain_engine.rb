@@ -16,6 +16,18 @@ class DomainEngine
     JSON.parse(stdout)
   end
 
+  def self.hydrate(state)
+    Dir.mktmpdir("hydroferric-hydrate") do |dir|
+      state_path = File.join(dir, "state.json")
+      out_path = File.join(dir, "out.json")
+      File.write(state_path, JSON.generate(state))
+      stdout, stderr, status = Open3.capture3(node_bin, SCRIPT.to_s, "--hydrate", state_path, out_path)
+      raise Error, stderr.presence || stdout.presence || "Domain hydrate failed" unless status.success?
+
+      JSON.parse(File.read(out_path))
+    end
+  end
+
   def self.apply(state, action)
     Dir.mktmpdir("hydroferric-domain") do |dir|
       state_path = File.join(dir, "state.json")

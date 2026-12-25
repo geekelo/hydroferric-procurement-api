@@ -1,6 +1,7 @@
 import { roleLabel } from './constants.js'
 import { todayISO } from '../lib/format.js'
 import { documentStepsFor, documentsForRequest, stageSettled, stepLock } from './documents.js'
+import { paymentRequestsOf, processingPaymentAmount } from './paymentRequests.js'
 import {
   canOpenRequest,
   openableRequests,
@@ -86,30 +87,47 @@ export function paymentsForInvoice(state, invoiceId) {
   return state.payments.filter((payment) => payment.invoiceId === invoiceId)
 }
 
-const APPROVED_REQUEST = new Set(['approved', 'sourcing', 'recommended', 'po_issued', 'closed'])
+const APPROVED_REQUEST = new Set(['approved', 'sourcing', 'recommended', 'po_issued', 'closed', 'completed', 'paused', 'abandoned'])
 
 export function requestFigures(state, request) {
-  if (!request) return { approved: 0, committed: 0, actual: 0, toBalance: 0, extra: 0, total: 0 }
+  if (!request) return { approved: 0, approvedStage: '', committed: 0, actual: 0, toBalance: 0, extra: 0, total: 0 }
   const orders = state.orders.filter((order) => order.requestId === request.id && order.status !== 'cancelled')
   const committed = orders.reduce((sum, order) => sum + Number(order.total), 0)
   const approvedQuote = state.quotations.find((quote) => quote.requestId === request.id && quote.status === 'approved')
-  const approved = approvedQuote
-    ? Number(approvedQuote.amount)
-    : APPROVED_REQUEST.has(request.status) ? requestTotal(request) : 0
+  const storedApproved = request.approvedCost != null && request.approvedCost !== ''
+  const approved = storedApproved
+    ? Number(request.approvedCost) || 0
+    : approvedQuote
+      ? Number(approvedQuote.amount)
+      : APPROVED_REQUEST.has(request.status) ? requestTotal(request) : 0
+  const approvedStage = storedApproved
+    ? (request.approvedCostStageLabel || (request.approvedCostSource === 'manual' ? 'Entered by creator' : ''))
+    : approvedQuote
+      ? 'Quotation approval'
+      : ''
   const invoiceIds = new Set(
     state.invoices.filter((invoice) => invoice.requestId === request.id).map((invoice) => invoice.id),
   )
-  const actual = state.payments
-    .filter((payment) => invoiceIds.has(payment.invoiceId))
+  const linkedPayments = state.payments.filter((payment) => payment.paymentRequestId && payment.requestId === request.id)
+  const linkedPaid = linkedPayments.reduce((sum, payment) => sum + disbursed(payment), 0)
+  const invoicePaid = state.payments
+    .filter((payment) => invoiceIds.has(payment.invoiceId) && !payment.paymentRequestId)
     .reduce((sum, payment) => sum + disbursed(payment), 0)
-  const extra = Math.max(0, actual - committed)
+  const recordedRequestIds = new Set(linkedPayments.filter((payment) => disbursed(payment) > 0).map((payment) => payment.paymentRequestId))
+  const legacyPaid = paymentRequestsOf(request)
+    .filter((item) => item.status === 'disbursed' && !item.archived && !recordedRequestIds.has(item.id))
+    .reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const requestPaid = linkedPaid + legacyPaid
+  const actual = invoicePaid + requestPaid
+  const extra = processingPaymentAmount(request)
   return {
     approved,
+    approvedStage,
     committed,
     actual,
     toBalance: approved - committed,
     extra,
-    total: committed + extra,
+    total: committed + extra + requestPaid,
   }
 }
 
@@ -117,11 +135,22 @@ export function projectFigures(state, projectId) {
   const project = projectById(state, projectId)
   const orders = state.orders.filter((order) => order.projectId === projectId && order.status !== 'cancelled')
   const committed = orders.reduce((sum, order) => sum + Number(order.total), 0)
+  const projectRequests = (state.requests || []).filter((request) => request.projectId === projectId)
+  const requestIds = new Set(projectRequests.map((request) => request.id))
+  const linkedPayments = state.payments.filter((payment) => payment.paymentRequestId && requestIds.has(payment.requestId))
+  const linkedPaid = linkedPayments.reduce((sum, payment) => sum + disbursed(payment), 0)
+  const recordedRequestIds = new Set(linkedPayments.filter((payment) => disbursed(payment) > 0).map((payment) => payment.paymentRequestId))
+  const legacyPaid = projectRequests.reduce((sum, request) => (
+    sum + paymentRequestsOf(request)
+      .filter((item) => item.status === 'disbursed' && !item.archived && !recordedRequestIds.has(item.id))
+      .reduce((inner, item) => inner + (Number(item.amount) || 0), 0)
+  ), 0)
+  const requestPaid = linkedPaid + legacyPaid
   const actual = state.payments
-    .filter((payment) => payment.projectId === projectId)
-    .reduce((sum, payment) => sum + disbursed(payment), 0)
+    .filter((payment) => payment.projectId === projectId && !payment.paymentRequestId)
+    .reduce((sum, payment) => sum + disbursed(payment), 0) + requestPaid
   const approved = project?.budget || 0
-  const extra = Math.max(0, actual - committed)
+  const extra = projectRequests.reduce((sum, request) => sum + processingPaymentAmount(request), 0)
   return {
     budget: approved,
     approved,
@@ -131,7 +160,7 @@ export function projectFigures(state, projectId) {
     available: approved - committed,
     toBalance: approved - committed,
     extra,
-    total: committed + extra,
+    total: committed + extra + requestPaid,
   }
 }
 
@@ -148,7 +177,7 @@ export function requestStage(state, request) {
   if (['saved', 'draft', 'returned', 'in_approval'].includes(request.status)) return 'request'
   if (['approved', 'sourcing', 'recommended'].includes(request.status)) return 'quotation'
   if (['rejected', 'cancelled'].includes(request.status)) return 'closed'
-  if (request.status === 'closed') return 'close'
+  if (['closed', 'completed', 'paused', 'abandoned'].includes(request.status) || request.closed) return 'close'
   const invoices = state.invoices.filter((invoice) => invoice.requestId === request.id && !['rejected', 'duplicate'].includes(invoice.status))
   const openVerification = state.verifications.some(
     (item) => item.requestId === request.id && item.status === 'assigned',
@@ -178,10 +207,10 @@ export function myTasks(state, user) {
   const today = todayISO()
 
   for (const request of openableRequests(state, user)) {
-    if (request.requesterId === user.id && (request.status === 'saved' || request.status === 'draft')) {
+    if ((request.oicId || request.requesterId) === user.id && (request.status === 'saved' || request.status === 'draft')) {
       tasks.push({ id: `saved-${request.id}`, kind: 'work', type: 'saved', recordId: request.id, title: `Submit ${request.number}`, detail: request.title, href: `#/requests/${request.id}` })
     }
-    if (request.requesterId === user.id && request.status === 'returned') {
+    if ((request.oicId || request.requesterId) === user.id && request.status === 'returned') {
       tasks.push({ id: `return-${request.id}`, kind: 'work', type: 'returned', recordId: request.id, title: `Revise ${request.number}`, detail: 'Returned with comments. Update it and resubmit.', href: `#/requests/${request.id}/edit` })
     }
     const level = request.status === 'in_approval' ? pendingLevel(request.approval?.levels) : null
@@ -202,7 +231,7 @@ export function myTasks(state, user) {
         kind: 'work',
         type: 'sourcing',
         recordId: request.id,
-        title: count >= 2 ? `Recommend a quote for ${request.number}` : `Add quotations to ${request.number}`,
+        title: count >= 2 ? `Recommend a Quote for ${request.number}` : `Add Quotations to ${request.number}`,
         detail: count >= 2 ? `${count} offers are ready to compare.` : 'At least two quotations are required before a recommendation.',
         href: `#/requests/${request.id}`,
       })
@@ -210,7 +239,7 @@ export function myTasks(state, user) {
     if (['procurement', 'finance', 'admin'].includes(user.role) && request.status === 'po_issued') {
       const live = state.invoices.filter((invoice) => invoice.requestId === request.id && !['rejected', 'duplicate'].includes(invoice.status))
       if (!live.length) {
-        tasks.push({ id: `invoice-${request.id}`, kind: 'work', type: 'invoice', recordId: request.id, title: `Record an invoice for ${request.number}`, detail: 'The purchase order has been issued.', href: `#/invoices/new?request=${request.id}` })
+        tasks.push({ id: `invoice-${request.id}`, kind: 'work', type: 'invoice', recordId: request.id, title: `Record an Invoice for ${request.number}`, detail: 'The purchase order has been issued.', href: `#/invoices/new?request=${request.id}` })
       }
     }
     if (['procurement', 'finance', 'admin'].includes(user.role) && requestStage(state, request) === 'close' && request.status === 'po_issued') {
@@ -221,7 +250,7 @@ export function myTasks(state, user) {
   for (const invoice of state.invoices) {
     if (!['finance', 'admin'].includes(user.role)) break
     if (invoice.status === 'duplicate') {
-      tasks.push({ id: `dup-${invoice.id}`, kind: 'work', type: 'duplicate', recordId: invoice.id, title: `Review duplicate ${invoice.reference}`, detail: 'Same supplier reference is already on file.', href: `#/invoices/${invoice.id}` })
+      tasks.push({ id: `dup-${invoice.id}`, kind: 'work', type: 'duplicate', recordId: invoice.id, title: `Review Duplicate ${invoice.reference}`, detail: 'Same supplier reference is already on file.', href: `#/invoices/${invoice.id}` })
     }
     if (invoice.status === 'mismatch' || invoice.status === 'submitted') {
       tasks.push({ id: `match-${invoice.id}`, kind: 'work', type: 'match', recordId: invoice.id, title: `Match ${invoice.reference}`, detail: invoice.matchNote, href: `#/invoices/${invoice.id}` })
@@ -249,7 +278,7 @@ export function myTasks(state, user) {
     if (!order.increasePending) continue
     const level = { role: 'approver', status: 'pending', designatedUserId: state.policy.quotationApproverId }
     if (userMayDecide(state, user, level) || user.role === 'management') {
-      tasks.push({ id: `inc-${order.id}`, kind: 'decision', type: 'increase', recordId: order.id, title: `Approve increase on ${order.number}`, detail: order.increasePending.reason, href: `#/orders/${order.id}` })
+      tasks.push({ id: `inc-${order.id}`, kind: 'decision', type: 'increase', recordId: order.id, title: `Approve Increase on ${order.number}`, detail: order.increasePending.reason, href: `#/orders/${order.id}` })
     }
   }
 
@@ -257,12 +286,12 @@ export function myTasks(state, user) {
     if (!['finance', 'admin'].includes(user.role)) break
     const remaining = Number(payment.approvedAmount) - disbursed(payment)
     if (payment.status === 'authorised' && remaining > 0) {
-      tasks.push({ id: `confirm-${payment.id}`, kind: 'work', type: 'confirm', recordId: payment.id, title: `Record payment ${payment.number}`, detail: 'Authorised. Record the bank confirmation and receipt.', href: `#/payments/${payment.id}` })
+      tasks.push({ id: `confirm-${payment.id}`, kind: 'work', type: 'confirm', recordId: payment.id, title: `Record Payment ${payment.number}`, detail: 'Authorised. Record the bank confirmation and receipt.', href: `#/payments/${payment.id}` })
     }
     const failed = [...payment.notifications].reverse().find((item) => item.status === 'failed')
     const sentAfter = payment.notifications.some((item) => item.status === 'sent' && item.attempt > (failed?.attempt || 0))
     if (failed && !sentAfter && disbursed(payment) > 0) {
-      tasks.push({ id: `retry-${payment.id}`, kind: 'work', type: 'notify', recordId: payment.id, title: `Retry notice for ${payment.number}`, detail: failed.detail, href: `#/payments/${payment.id}` })
+      tasks.push({ id: `retry-${payment.id}`, kind: 'work', type: 'notify', recordId: payment.id, title: `Retry Notice for ${payment.number}`, detail: failed.detail, href: `#/payments/${payment.id}` })
     }
   }
 
@@ -369,7 +398,7 @@ export function departmentRollup(state) {
   ])
   return [...names].sort().map((department) => {
     const requests = state.requests.filter((request) => request.department === department)
-    const open = requests.filter((request) => !['closed', 'rejected', 'cancelled'].includes(request.status)).length
+    const open = requests.filter((request) => !['closed', 'rejected', 'cancelled', 'completed', 'paused', 'abandoned'].includes(request.status) && !request.closed).length
     const projects = state.projects.filter((project) => project.department === department)
     const figures = projects.map((project) => projectFigures(state, project.id))
     return {
@@ -394,17 +423,24 @@ export function searchRecords(state, query) {
   const push = (href, label, hint) => {
     if (`${label} ${hint}`.toLowerCase().includes(needle)) hits.push({ href, label, hint })
   }
-  state.requests.forEach((request) => push(`#/requests/${request.id}`, request.number, request.title))
+  const user = currentUser(state)
+  state.requests.forEach((request) => {
+    if (request.listedOnly || (user && !canOpenRequest(state, user, request))) return
+    push(`#/requests/${request.id}`, request.number, request.title)
+  })
   state.orders.forEach((order) => push(`#/orders/${order.id}`, order.number, supplierById(state, order.supplierId)?.name || 'Purchase order'))
   state.invoices.forEach((invoice) => push(`#/invoices/${invoice.id}`, invoice.reference, supplierById(state, invoice.supplierId)?.name || 'Invoice'))
-  state.suppliers.forEach((supplier) => push(`#/suppliers/${supplier.id}`, supplier.name, supplier.category))
+  state.suppliers.forEach((supplier) => {
+    if (supplier.status === 'inactive' && user && !['admin', 'management'].includes(user.role)) return
+    push(`#/suppliers/${supplier.id}`, supplier.name, supplier.category)
+  })
   state.payments.forEach((payment) => push(`#/payments/${payment.id}`, payment.number, supplierById(state, payment.supplierId)?.name || 'Payment'))
   return hits.slice(0, 8)
 }
 
 export function dashboardStats(state, user) {
   const requests = openableRequests(state, user)
-  const open = requests.filter((request) => !['closed', 'rejected', 'cancelled'].includes(request.status)).length
+  const open = requests.filter((request) => !['closed', 'rejected', 'cancelled', 'completed', 'paused', 'abandoned'].includes(request.status) && !request.closed).length
   const tasks = myTasks(state, user)
   const quotesWaiting = state.requests.filter((request) => request.status === 'recommended').length
   const openOrders = state.orders.filter((order) => order.status === 'issued').length

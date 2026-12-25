@@ -3,7 +3,7 @@ class Workspace < ApplicationRecord
   DEFAULT_DOCUMENT_FLOW = [
     {
       "id" => "request",
-      "label" => "Request initiating documents",
+      "label" => "Request Initiating Documents",
       "description" => "Documents that start this request.",
       "before" => "the request can be approved",
       "locked" => true
@@ -21,6 +21,7 @@ class Workspace < ApplicationRecord
     record.normalize_document_flows!
     record.normalize_saved_requests!
     record.ensure_uncategorized_project!
+    record.ensure_scheduled_request_payments!
     record.sweep_flagged_archive!
     record.sweep_closed_comment_archive!
     record
@@ -33,13 +34,26 @@ class Workspace < ApplicationRecord
     JSON.parse(path.read)
   end
 
+  def self.legacy_shared_flow?(flow)
+    Array(flow).count do |step|
+      item = step.respond_to?(:stringify_keys) ? step.stringify_keys : {}
+      LEGACY_SHARED_STAGE_IDS.include?(item["id"].to_s.strip)
+    end >= 2
+  end
+
   def self.normalize_document_flow(flow)
-    source = flow.is_a?(Array) && flow.any? ? flow : DEFAULT_DOCUMENT_FLOW
+    source = flow.is_a?(Array) ? flow : []
+    drop_legacy = legacy_shared_flow?(source)
     steps = source.filter_map do |step|
       item = step.respond_to?(:stringify_keys) ? step.stringify_keys : {}
       id = item["id"].to_s.strip
-      label = item["label"].to_s.strip
-      next if id.blank? || label.blank? || LEGACY_SHARED_STAGE_IDS.include?(id)
+      stored_label = item["label"].to_s.strip
+      label = if id == "request" && (stored_label.blank? || stored_label == "Request initiating documents")
+        "Request Initiating Documents"
+      else
+        stored_label
+      end
+      next if id.blank? || label.blank? || (drop_legacy && LEGACY_SHARED_STAGE_IDS.include?(id))
 
       before = item["before"].to_s.strip.presence || "the next action can proceed"
       stored_description = item["description"].to_s.strip
@@ -56,6 +70,7 @@ class Workspace < ApplicationRecord
         "before" => before,
         "locked" => true,
         "approverId" => item["approverId"].to_s.strip.presence,
+        "priorApproverIds" => Array(item["priorApproverIds"]).map { |id| id.to_s.strip }.reject(&:blank?).uniq,
         "decision" => decision,
         "decidedBy" => item["decidedBy"].to_s.strip.presence,
         "decidedAt" => item["decidedAt"].to_s.strip.presence,
@@ -66,8 +81,7 @@ class Workspace < ApplicationRecord
         "flagNote" => item["flagNote"].to_s.strip
       }
     end
-    steps.unshift(DEFAULT_DOCUMENT_FLOW.first.dup) unless steps.any? { |step| step["id"] == "request" }
-    steps.presence || DEFAULT_DOCUMENT_FLOW.map(&:dup)
+    steps
   end
 
   def state
@@ -193,6 +207,16 @@ class Workspace < ApplicationRecord
     true
   end
 
+  def ensure_scheduled_request_payments!
+    next_state = DomainEngine.hydrate(state)
+    return false if next_state.to_json == state.to_json
+
+    replace!(next_state)
+    true
+  rescue DomainEngine::Error
+    false
+  end
+
   def normalize_saved_requests!
     next_state = state.deep_dup
     requests = Array(next_state["requests"])
@@ -213,6 +237,9 @@ class Workspace < ApplicationRecord
     changed = false
     requests.each do |request|
       next_flow = self.class.normalize_document_flow(request["documentFlow"])
+      if unused_default_first_stage?(next_state, request, next_flow)
+        next_flow = []
+      end
       next if request["documentFlow"] == next_flow
 
       request["documentFlow"] = next_flow
@@ -220,5 +247,17 @@ class Workspace < ApplicationRecord
     end
     replace!(next_state) if changed
     changed
+  end
+
+  def unused_default_first_stage?(state, request, flow)
+    return false unless flow.is_a?(Array) && flow.length == 1
+
+    step = flow.first
+    return false unless step["id"].to_s == "request" && step["decision"].blank?
+
+    project = Array(state["projects"]).find { |item| item["id"] == request["projectId"] }
+    Array(project && project["documents"]).none? do |file|
+      file["requestId"] == request["id"] && (file["category"].blank? || file["category"] == "request")
+    end
   end
 end

@@ -2,15 +2,42 @@ import { canSeePayments, hasPrivilege } from './privileges.js'
 
 const APPROVING = ['reviewer', 'approver', 'verifier']
 
-// Department heads raise requisitions. Only the request creator and the site admin manage a request.
+// Department heads raise requisitions. The OIC and the site admin manage a request.
 export function isHod(user) {
   return Boolean(user && ['requester', 'procurement'].includes(user.role))
 }
 
-// Only the person who created the request, and the site admin, manage that request.
+export function requestOfficerId(request) {
+  return request?.oicId || request?.requesterId || ''
+}
+
+export function isRequestCreator(user, request) {
+  return Boolean(user && request && user.id === request.requesterId)
+}
+
+export function isRequestOfficer(user, request) {
+  return Boolean(user && request && user.id === requestOfficerId(request))
+}
+
+export function isRequestParty(user, request) {
+  return isRequestCreator(user, request) || isRequestOfficer(user, request)
+}
+
+// The OIC manages the request. Older records without an OIC treat the creator as the OIC.
 export function canManageRequest(user, request) {
   if (!user || !request || user.active === false) return false
-  return user.role === 'admin' || request.requesterId === user.id
+  return user.role === 'admin' || isRequestOfficer(user, request)
+}
+
+export function ensureRequestOfficers(state) {
+  if (!state?.requests) return state
+  let changed = false
+  const requests = state.requests.map((request) => {
+    if (request.oicId) return request
+    changed = true
+    return { ...request, oicId: request.requesterId || null }
+  })
+  return changed ? { ...state, requests } : state
 }
 
 export function requestIsSaved(request) {
@@ -21,7 +48,7 @@ export function requestCanRevise(request) {
   return requestIsSaved(request) || request?.status === 'returned'
 }
 
-// The creator names the officer for a stage. The site admin can do the same.
+// The OIC names the officer for a stage. The site admin can do the same.
 export function canDelegateStage(user, request) {
   return canManageRequest(user, request)
 }
@@ -33,6 +60,10 @@ export function deskOf(user) {
   if (user.role === 'management') return 'executive'
   if (user.role === 'admin') return 'admin'
   return 'department'
+}
+
+export function isAccountsDepartment(user) {
+  return Boolean(user && user.active !== false && (user.role === 'finance' || user.department === 'Finance' || user.department === 'Accounts'))
 }
 
 export function homeHash(user) {
@@ -58,12 +89,14 @@ const NAV = {
     { href: '#/desk', label: 'Desk', icon: 'check', badge: 'pending' },
     { href: '#/projects', label: 'Projects', icon: 'project' },
     { href: '#/requests', label: 'Requests', icon: 'file' },
+    { href: '#/suppliers', label: 'Vendors', icon: 'building' },
     { href: '#/notifications', label: 'Notifications', icon: 'bell', badge: 'notes' },
   ],
   department: [
     { href: '#/desk', label: 'Desk', icon: 'check', badge: 'pending' },
     { href: '#/projects', label: 'Projects', icon: 'project' },
     { href: '#/requests', label: 'Requests', icon: 'file' },
+    { href: '#/suppliers', label: 'Vendors', icon: 'building' },
     { href: '#/notifications', label: 'Notifications', icon: 'bell', badge: 'notes' },
     { href: '#/reports', label: 'Reports', icon: 'chart' },
   ],
@@ -73,6 +106,7 @@ const NAV = {
     { href: '#/payments', label: 'Payments', icon: 'pay' },
     { href: '#/projects', label: 'Projects', icon: 'project' },
     { href: '#/requests', label: 'Requests', icon: 'file' },
+    { href: '#/suppliers', label: 'Vendors', icon: 'building' },
     { href: '#/reports', label: 'Reports', icon: 'chart' },
   ],
   executive: [
@@ -82,6 +116,7 @@ const NAV = {
     { href: '#/notifications', label: 'Notifications', icon: 'bell', badge: 'notes' },
     { href: '#/requests', label: 'Requests', icon: 'file' },
     { href: '#/payments', label: 'Payments', icon: 'pay' },
+    { href: '#/suppliers', label: 'Vendors', icon: 'building' },
     { href: '#/reports', label: 'Reports', icon: 'chart' },
   ],
 }
@@ -102,6 +137,25 @@ const NAV_PRIVILEGE = {
   '#/reports': 'see_reports',
   '#/activity': 'see_activity',
   '#/admin': 'see_admin',
+  '#/suppliers': 'see_suppliers',
+}
+
+export function accountNavFor(user) {
+  if (!isAccountsDepartment(user)) return []
+  const items = []
+  if (hasPrivilege(user, 'see_requests')) {
+    items.push({ section: 'Account', href: '#/payment-requests', label: 'Payment Requests', icon: 'invoice', badge: 'paymentRequests' })
+    items.push({ href: '#/account-requests', label: 'Requests', icon: 'file' })
+  }
+  items.push({ href: '#/payments', label: 'Scheduled Payments', icon: 'pay' })
+  if (hasPrivilege(user, 'see_disbursements')) {
+    items.push({ href: '#/disbursements', label: 'Disbursements', icon: 'pay' })
+  }
+  if (hasPrivilege(user, 'see_reports')) {
+    items.push({ href: '#/reports', label: 'Reports', icon: 'chart' })
+  }
+  if (items.length && !items[0].section) items[0] = { ...items[0], section: 'Account' }
+  return items
 }
 
 export function navFor(user) {
@@ -113,12 +167,17 @@ export function navFor(user) {
     const key = NAV_PRIVILEGE[item.href]
     return !key || hasPrivilege(user, key)
   })
-  return allowed.length ? allowed : withComments(items).filter((item) => item.href === '#/notifications' || item.href === '#/comments')
+  const main = isAccountsDepartment(user)
+    ? allowed.filter((item) => item.href !== '#/payments' && item.href !== '#/reports')
+    : allowed
+  const next = [...main, ...accountNavFor(user)]
+  return next.length ? next : withComments(items).filter((item) => item.href === '#/notifications' || item.href === '#/comments')
 }
 
 export function reportKinds(user) {
   const desk = deskOf(user)
-  if (desk === 'accounts') return ['disbursements', 'invoices', 'requests']
+  if (desk === 'accounts') return ['payments']
   if (desk === 'department') return ['requests', 'projects']
-  return ['requests', 'disbursements', 'projects']
+  if (desk === 'executive' || desk === 'admin') return ['payments', 'requests']
+  return ['requests', 'payments']
 }
