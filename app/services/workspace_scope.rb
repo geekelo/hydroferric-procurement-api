@@ -15,7 +15,7 @@ class WorkspaceScope
   end
 
   def call
-    return strip_private_requests(@state) if @user.blank? || ALL_RECORDS.include?(@user["role"])
+    return strip_private_requests(own_inbox(@state)) if @user.blank? || ALL_RECORDS.include?(@user["role"])
 
     openable = Array(@state["requests"]).select { |request| can_open?(request) }
     request_ids = openable.map { |request| request["id"] }.to_set
@@ -47,7 +47,7 @@ class WorkspaceScope
       request_ids.include?(item["requestId"]) || item["assigneeId"] == @user["id"]
     end
 
-    strip_private_requests(@state.merge(
+    strip_private_requests(own_inbox(@state.merge(
       "requests" => requests,
       "projects" => projects,
       "quotations" => quotations,
@@ -55,10 +55,18 @@ class WorkspaceScope
       "invoices" => invoices,
       "payments" => payments,
       "verifications" => verifications
-    ))
+    )))
   end
 
   private
+
+  def own_inbox(payload)
+    return payload if @user.blank?
+
+    payload.merge(
+      "dismissals" => Array(payload["dismissals"]).select { |item| item["userId"] == @user["id"] }
+    )
+  end
 
   def strip_private_requests(payload)
     requests = Array(payload["requests"]).map do |request|
